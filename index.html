@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <title>Šohaj v akci: Strážnice</title>
+  <style>
+    body {
+      margin: 0;
+      background: #1a1a1a;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    #game-wrapper {
+      position: relative;
+      border: 4px solid #d4a373;
+      border-radius: 8px;
+      box-shadow: 0 0 25px rgba(0,0,0,0.8);
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      background: #4a7c59;
+    }
+    /* Horní lišta (HUD) */
+    #hud {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      font-weight: bold;
+      text-shadow: 2px 2px 4px #000;
+      font-size: 18px;
+    }
+    .badge {
+      background: rgba(0, 0, 0, 0.7);
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #d4a373;
+    }
+    /* Režim POLDA (Adventurní obrazovka) */
+    #polda-screen {
+      display: none;
+      width: 800px;
+      height: 550px;
+      background: linear-gradient(to bottom, #3d251e, #6f4e37);
+      position: relative;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    #scene-area {
+      position: relative;
+      flex: 1;
+      padding: 20px;
+    }
+    #scene-title {
+      background: rgba(0,0,0,0.6);
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 4px;
+      color: #ffd166;
+    }
+    /* Klikací objekty ve scéně */
+    .hotspot {
+      position: absolute;
+      cursor: pointer;
+      padding: 12px;
+      border-radius: 8px;
+      text-align: center;
+      transition: transform 0.15s;
+      user-select: none;
+    }
+    .hotspot:hover {
+      transform: scale(1.08);
+      background: rgba(255, 255, 255, 0.15);
+    }
+    #vinar {
+      bottom: 40px;
+      left: 180px;
+      font-size: 70px;
+    }
+    #demizon-item {
+      bottom: 35px;
+      right: 220px;
+      font-size: 50px;
+    }
+    /* Dialogové okno a inventář jako v Poldovi */
+    #dialog-box {
+      background: #111;
+      border-top: 3px solid #d4a373;
+      padding: 12px 20px;
+      min-height: 60px;
+      color: #f8edeb;
+      font-size: 16px;
+    }
+    #inventory-bar {
+      background: #2b1d12;
+      border-top: 2px solid #8c5a3c;
+      height: 70px;
+      display: flex;
+      align-items: center;
+      padding: 0 15px;
+      gap: 10px;
+    }
+    .inv-slot {
+      width: 50px;
+      height: 50px;
+      background: #1a110a;
+      border: 2px solid #d4a373;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      cursor: pointer;
+    }
+    #exit-polda {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      background: #e63946;
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      font-weight: bold;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="game-wrapper">
+    <!-- HUD pro mapu -->
+    <div id="hud">
+      <div class="badge">🍷 Promile: <span id="promile-val">0.0</span> ‰</div>
+      <div class="badge" id="quest-info">Úkol: Dojeď ke sklípku (červený bod) a zmáčkni E</div>
+      <div class="badge">🚓 Hledanost: <span id="wanted-val">Klid</span></div>
+    </div>
+
+    <!-- REŽIM 1: MAPA (GTA pohled shora) -->
+    <canvas id="mapCanvas" width="800" height="550"></canvas>
+
+    <!-- REŽIM 2: LOKACE (Adventurní styl Polda) -->
+    <div id="polda-screen">
+      <div id="scene-area">
+        <div id="scene-title">📍 Vinný sklípek U Strýca Jožky (Plže)</div>
+        <button id="exit-polda" onclick="switchToMap()">⬅ Zpět na traktor (ESC)</button>
+
+        <!-- Postava vinaře -->
+        <div id="vinar" class="hotspot" onclick="talkToVinar()">
+          👨‍🌾
+          <div style="font-size: 14px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 2px 6px;">Strýc Jožka</div>
+        </div>
+
+        <!-- Sebratelný předmět -->
+        <div id="demizon-item" class="hotspot" onclick="takeDemizon()">
+          🫙
+          <div style="font-size: 14px; background: rgba(0,0,0,0.7); border-radius: 4px; padding: 2px 6px;">Plný demižon</div>
+        </div>
+      </div>
+
+      <div id="dialog-box">Klikni na strýca Jožku nebo se podívej, co tu leží...</div>
+      <div id="inventory-bar">
+        <span style="color: #d4a373; font-weight: bold; margin-right: 10px;">INVENTÁŘ:</span>
+        <div id="inv-slots" style="display: flex; gap: 10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const poldaScreen = document.getElementById('polda-screen');
+    const hud = document.getElementById('hud');
+
+    let mode = 'MAP'; // 'MAP' nebo 'POLDA'
+    let promile = 0.0;
+    let inventory = [];
+    let keys = {};
+
+    // Hráč (Malotraktor)
+    const player = {
+      x: 150,
+      y: 280,
+      width: 34,
+      height: 22,
+      angle: 0,
+      speed: 0,
+      maxSpeed: 4
+    };
+
+    // Lokace na mapě (Sklípek)
+    const sklipek = { x: 620, y: 140, radius: 35, name: "Vinný sklípek Plže" };
+
+    // Láhve slivovice na mapě
+    let bottles = [
+      { x: 300, y: 270, collected: false },
+      { x: 450, y: 380, collected: false },
+      { x: 520, y: 180, collected: false }
+    ];
+
+    // Obecní policie
+    const police = { x: 700, y: 450, speed: 2.1, active: false };
+
+    window.addEventListener('keydown', e => {
+      keys[e.key.toLowerCase()] = true;
+      if (e.key.toLowerCase() === 'e' && mode === 'MAP') {
+        const dist = Math.hypot(player.x - sklipek.x, player.y - sklipek.y);
+        if (dist < sklipek.radius + 25) switchToPolda();
+      }
+      if (e.key === 'Escape' && mode === 'POLDA') switchToMap();
+    });
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+    function switchToPolda() {
+      mode = 'POLDA';
+      canvas.style.display = 'none';
+      hud.style.display = 'none';
+      poldaScreen.style.display = 'flex';
+    }
+
+    function switchToMap() {
+      mode = 'MAP';
+      poldaScreen.style.display = 'none';
+      canvas.style.display = 'block';
+      hud.style.display = 'flex';
+    }
+
+    // Adventurní akce (Polda režim)
+    function talkToVinar() {
+      const box = document.getElementById('dialog-box');
+      if (inventory.includes('🫙')) {
+        box.innerHTML = '<b>Strýc Jožka:</b> „Ten demižon už máš v kapse, šohaju! Vezmi ho na náměstí, cimbálovka už hraje na sucho!“';
+      } else {
+        box.innerHTML = '<b>Strýc Jožka:</b> „Vitaj ve Strážnici! Jestli chceš vyhrát závod kolem kanálu, vem si tamhle ten demižon pravé slivovice. Dodá ti kuráž!“';
+      }
+    }
+
+    function takeDemizon() {
+      if (!inventory.includes('🫙')) {
+        inventory.push('🫙');
+        document.getElementById('demizon-item').style.display = 'none';
+        document.getElementById('dialog-box').innerHTML = '<i>Sebral jsi: <b>Plný demižon slivovice</b> (uloženo do inventáře).</i>';
+        document.getElementById('quest-info').innerText = 'Úkol: Demižon máš! Vrať se na mapu (ESC)';
+        renderInventory();
+      }
+    }
+
+    function renderInventory() {
+      const container = document.getElementById('inv-slots');
+      container.innerHTML = '';
+      inventory.forEach(item => {
+        const slot = document.createElement('div');
+        slot.className = 'inv-slot';
+        slot.innerText = item;
+        slot.title = 'Klikni pro loknutí';
+        slot.onclick = () => {
+          promile = Math.min(4.0, +(promile + 0.5).toFixed(1));
+          document.getElementById('promile-val').innerText = promile.toFixed(1);
+          document.getElementById('dialog-box').innerHTML = '<b>Šohaj:</b> „Uááá, ta pálí! Hned vidím svět veseleji!“ (+0.5 ‰)';
+        };
+        container.appendChild(slot);
+      });
+    }
+
+    function updateMap() {
+      // Ovládání s lehkým zpožděním podle promile
+      const wobble = promile > 0 ? Math.sin(Date.now() / 200) * (promile * 0.025) : 0;
+
+      if (keys['arrowup'] || keys['w']) player.speed = Math.min(player.maxSpeed, player.speed + 0.15);
+      else if (keys['arrowdown'] || keys['s']) player.speed = Math.max(-2, player.speed - 0.15);
+      else player.speed *= 0.94;
+
+      if (Math.abs(player.speed) > 0.1) {
+        if (keys['arrowleft'] || keys['a']) player.angle -= 0.05;
+        if (keys['arrowright'] || keys['d']) player.angle += 0.05;
+      }
+
+      player.angle += wobble;
+      player.x += Math.cos(player.angle) * player.speed;
+      player.y += Math.sin(player.angle) * player.speed;
+
+      // Hranice obrazovky
+      player.x = Math.max(20, Math.min(canvas.width - 20, player.x));
+      player.y = Math.max(20, Math.min(canvas.height - 20, player.y));
+
+      // Sběr lahví na mapě
+      bottles.forEach(b => {
+        if (!b.collected && Math.hypot(player.x - b.x, player.y - b.y) < 28) {
+          b.collected = true;
+          promile = +(promile + 0.6).toFixed(1);
+          document.getElementById('promile-val').innerText = promile.toFixed(1);
+        }
+      });
+
+      // Policie vyrazí od 1.0 promile
+      if (promile >= 1.0) {
+        police.active = true;
+        document.getElementById('wanted-val').innerText = '🚨 JDOU PO TOBĚ!';
+        document.getElementById('wanted-val').style.color = '#ff4d4d';
+        const angleToPlayer = Math.atan2(player.y - police.y, player.x - police.x);
+        police.x += Math.cos(angleToPlayer) * police.speed;
+        police.y += Math.sin(angleToPlayer) * police.speed;
+
+        if (Math.hypot(player.x - police.x, player.y - police.y) < 25) {
+          alert('🚓 Obecní policie Strážnice tě chytila s ' + promile + ' promile! Zkus to znovu.');
+          location.reload();
+        }
+      }
+    }
+
+    function drawMap() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Efekt motání obrazovky při opilosti
+      ctx.save();
+      if (promile > 0.5) {
+        const shakeX = Math.sin(Date.now() / 150) * (promile * 2.5);
+        const shakeY = Math.cos(Date.now() / 180) * (promile * 2.5);
+        ctx.translate(shakeX, shakeY);
+      }
+
+      // Silnice (Strážnický okruh)
+      ctx.strokeStyle = '#555';
+      ctx.lineWidth = 45;
+      ctx.beginPath();
+      ctx.moveTo(100, 280);
+      ctx.lineTo(620, 280);
+      ctx.lineTo(620, 140);
+      ctx.stroke();
+
+      // Baťův kanál (voda dole)
+      ctx.fillStyle = '#2a9d8f';
+      ctx.fillRect(0, 470, canvas.width, 80);
+      ctx.fillStyle = '#fff';
+      ctx.font = '14px sans-serif';
+      ctx.fillText('🌊 Baťův kanál', 350, 515);
+
+      // Vstup do sklípku (červený bod)
+      ctx.fillStyle = 'rgba(230, 57, 70, 0.8)';
+      ctx.beginPath();
+      ctx.arc(sklipek.x, sklipek.y, sklipek.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('🏠 Sklípek [E]', sklipek.x - 38, sklipek.y - 42);
+
+      // Láhve na cestě
+      ctx.font = '22px sans-serif';
+      bottles.forEach(b => {
+        if (!b.collected) ctx.fillText('🍾', b.x - 11, b.y + 8);
+      });
+
+      // Hráč (Traktor)
+      ctx.save();
+      ctx.translate(player.x, player.y);
+      ctx.rotate(player.angle);
+      ctx.fillStyle = '#e76f51';
+      ctx.fillRect(-player.width/2, -player.height/2, player.width, player.height);
+      ctx.fillStyle = '#264653';
+      ctx.fillRect(2, -8, 10, 16); // kabina
+      ctx.restore();
+
+      // Policie
+      if (police.active) {
+        ctx.fillStyle = '#1d3557';
+        ctx.fillRect(police.x - 15, police.y - 10, 30, 20);
+        // Maják
+        ctx.fillStyle = Math.floor(Date.now() / 150) % 2 === 0 ? 'red' : 'blue';
+        ctx.fillRect(police.x - 4, police.y - 4, 8, 8);
+      }
+
+      ctx.restore();
+    }
+
+    function loop() {
+      if (mode === 'MAP') {
+        updateMap();
+        drawMap();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
